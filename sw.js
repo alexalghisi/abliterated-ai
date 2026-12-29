@@ -1,5 +1,5 @@
 // Service worker: shell offline + headere COOP/COEP (ca wllama să poată folosi multi-thread pe GitHub Pages)
-const CACHE = 'ablit-shell-v2';
+const CACHE = 'ablit-shell-v3';
 const SHELL = ['./', './index.html', './manifest.webmanifest', './icon-180.png', './icon-512.png'];
 
 self.addEventListener('install', (e) => {
