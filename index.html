@@ -43,6 +43,7 @@ button:disabled{opacity:.45}
 .msg.sys{align-self:center;color:var(--muted);font-size:12.5px;background:none;border:none;padding:2px 8px;max-width:100%;text-align:center}
 .msg .meta{font-size:11px;color:var(--muted);margin-top:4px}
 #empty{padding:18px 14px 4px;display:flex;flex-direction:column;gap:12px}
+#empty.asPanel{position:fixed;inset:0;z-index:12;background:var(--bg);overflow-y:auto;padding-top:calc(14px + var(--safe-t))}
 #empty h2{margin:0;font-size:20px}
 #empty p{margin:0;color:var(--muted);font-size:14px}
 #modelCards{display:flex;flex-direction:column;gap:10px}
@@ -107,6 +108,7 @@ button:disabled{opacity:.45}
     <input id="temp" type="range" min="0" max="1.4" step="0.05" value="0.8"/>
     <div class="row">
       <button id="btnClear">Golește chat</button>
+      <button id="btnClearCache">Șterge modelele din cache</button>
       <button id="btnUnload">Încarcă alt model</button>
       <button id="btnClose" class="primary">Gata</button>
     </div>
@@ -157,7 +159,7 @@ const chatEl = $('chat'), emptyEl = $('empty'), cardsEl = $('modelCards'), input
 const composerEl = $('composer'), sendBtn = $('send'), dotEl = $('dot'), loaderEl = $('loader');
 const barFill = $('barFill'), progTxt = $('progTxt'), loadTitle = $('loadTitle'), loadSub = $('loadSub');
 const errBox = $('errBox'), errTxt = $('errTxt');
-function diagText(){ return 'COI=' + (crossOriginIsolated ? 'da' : 'NU') + ' · SW=' + ('serviceWorker' in navigator ? 'da' : 'nu') + ' · RAM=' + (navigator.deviceMemory || navigator.hardwareConcurrency || '?') + ' · model=' + (localStorage.getItem('ablit_model') || '-'); }
+function diagText(){ return 'COI=' + (crossOriginIsolated ? 'da' : 'NU') + ' · SW=' + ('serviceWorker' in navigator ? 'da' : 'nu') + ' · ctl=' + (navigator.serviceWorker && navigator.serviceWorker.controller ? 'da' : 'nu') + ' · rel=' + (sessionStorage.getItem('ablit_sw_reloaded') || '-') + ' · RAM=' + (navigator.deviceMemory || navigator.hardwareConcurrency || '?') + ' · model=' + (localStorage.getItem('ablit_model') || '-'); }
 
 let wllama = null, loadedId = null, busy = false;
 let history = [];            // {role, content}
@@ -235,7 +237,8 @@ async function loadModel(id){
       }
     });
     loadedId = id; localStorage.setItem('ablit_model', id); sessionStorage.removeItem('ablit_loading');
-    hideLoader(); setDot('on'); emptyEl.classList.add('hidden'); composerEl.classList.remove('hidden');
+    hideLoader(); setDot('on'); emptyEl.classList.add('hidden'); emptyEl.classList.remove('asPanel'); composerEl.classList.remove('hidden');
+    chatEl.style.display = '';
     toast(m.name + ' e gata — merge și offline');
   } catch (err) {
     console.error(err);
@@ -304,6 +307,20 @@ $('btnClear').onclick = () => { history = []; ls.save(); renderHistory(); $('she
 $('btnUnload').onclick = async () => { $('sheet').classList.add('hidden');
   if (wllama) { try { await wllama.exit(); } catch(e){} } wllama = null; loadedId = null; setDot('');
   composerEl.classList.add('hidden'); emptyEl.classList.remove('hidden'); renderModels(); };
+$('btnClearCache').onclick = async () => { $('sheet').classList.add('hidden');
+  try {
+    if (wllama) { try { await wllama.exit(); } catch(e){} }
+    const w = new Wllama({ default: 'https://cdn.jsdelivr.net/npm/@wllama/wllama@4.1.0/esm/wasm/wllama.wasm' });
+    await w.cacheManager.clear();
+    wllama = null; loadedId = null; setDot(''); localStorage.removeItem('ablit_model');
+    composerEl.classList.add('hidden'); emptyEl.classList.remove('hidden'); renderModels();
+    toast('Modelele descărcate au fost șterse din telefon.');
+  } catch(e) { toast('Eroare la golire: ' + (e && e.message ? e.message : e)); }
+};
+$('btnModels').onclick = () => {
+  if (emptyEl.classList.contains('asPanel')) { emptyEl.classList.add('hidden'); emptyEl.classList.remove('asPanel'); return; }
+  emptyEl.classList.remove('hidden'); emptyEl.classList.add('asPanel'); renderModels();
+};
 $('errClose').onclick = () => { hideLoader(); emptyEl.classList.remove('hidden'); };
 $('errTrySmall').onclick = () => { hideLoader(); loadModel('med'); };
 
@@ -345,8 +362,9 @@ if ('serviceWorker' in navigator) {
 // diag vizibil în ecranul de start
 try { const d = document.getElementById('diagLine'); if (d) d.textContent = diagText(); } catch(e){}
 
-// auto-reîncărcare modelului folosit ultima dată (din cache-ul OPFS)
-const savedModel = localStorage.getItem('ablit_model');
+// migrare: în versiunea veche „big” era 7B Q4_K_M (4,7 GB) — prea mare pentru Safari pe iPhone
+let savedModel = localStorage.getItem('ablit_model');
+if (savedModel === 'big') { localStorage.setItem('ablit_model', 'med'); savedModel = 'med'; }
 window._loadModel = loadModel;
 window._wllama = () => wllama;
 if (crossOriginIsolated && savedModel && MODELS[savedModel] && !loadedId) {
